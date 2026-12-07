@@ -804,3 +804,164 @@ body {
     transform: translateY(-4px);
   }
 }
+
+/* Connectors ------------------------------------------------------------- */
+.sidebar-footer {
+  padding: 0.75rem;
+  border-top: 1px solid #2a2a2a;
+}
+
+.connectors-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid #383838;
+  border-radius: 0.625rem;
+  background: transparent;
+  color: #ececec;
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.connectors-btn:hover {
+  background: #252525;
+}
+
+.connector-status-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: #6b6b6b;
+  flex-shrink: 0;
+}
+
+.connector-status-dot.connected,
+.connector-status.connected .connector-status-dot {
+  background: #3ecf8e;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.modal {
+  width: 100%;
+  max-width: 28rem;
+  padding: 1.25rem;
+  border: 1px solid #383838;
+  border-radius: 1rem;
+  background: #212121;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.modal-close {
+  border: none;
+  background: transparent;
+  color: #9b9b9b;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.modal-close:hover {
+  color: #ececec;
+}
+
+.modal-subtitle {
+  margin: 0.5rem 0 1rem;
+  color: #9b9b9b;
+  font-size: 0.8125rem;
+}
+
+.connector-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid #383838;
+  border-radius: 0.75rem;
+  background: #1a1a1a;
+}
+
+.connector-row-icon {
+  flex-shrink: 0;
+}
+
+.connector-row-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.connector-row-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.connector-status {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.125rem;
+  color: #9b9b9b;
+  font-size: 0.75rem;
+}
+
+.connector-action {
+  padding: 0.4375rem 0.875rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #1f1f1f;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.connector-action:hover:not(:disabled) {
+  background: #f4f4f4;
+}
+
+.connector-action.danger {
+  border: 1px solid #5a2d2d;
+  background: transparent;
+  color: #ff8a8a;
+}
+
+.connector-action.danger:hover:not(:disabled) {
+  background: #2a1a1a;
+}
+
+.connector-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.connector-error {
+  margin: 0.75rem 0 0;
+  color: #ff8a8a;
+  font-size: 0.8125rem;
+}

@@ -169,6 +169,18 @@ async function fetchGoogleStatus(): Promise<GoogleStatus> {
   }
 }
 
+async function disconnectGoogle(): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/auth/google`, {
+      method: "DELETE",
+      headers: { "X-Device-Id": getOrCreateDeviceId() },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 async function fetchSheetTabs(spreadsheetId: string): Promise<SheetTab[]> {
   const res = await fetch(
     `${API_BASE}/auth/google/tabs?spreadsheet_id=${encodeURIComponent(spreadsheetId)}`,
@@ -284,13 +296,11 @@ function inferLinkedSheet(messages: Message[]): {
   return {};
 }
 
-function beginGoogleConnect(sheet: SheetLink, conversationId?: string) {
+function beginGoogleConnect(sheet?: SheetLink, conversationId?: string) {
   if (typeof window === "undefined") return;
-  storePendingSheet(sheet, conversationId);
-  const params = new URLSearchParams({
-    device_id: getOrCreateDeviceId(),
-    spreadsheet_id: sheet.spreadsheetId,
-  });
+  if (sheet) storePendingSheet(sheet, conversationId);
+  const params = new URLSearchParams({ device_id: getOrCreateDeviceId() });
+  if (sheet) params.set("spreadsheet_id", sheet.spreadsheetId);
   const url = `${API_BASE}/auth/google/start?${params.toString()}`;
   const popup = window.open(
     url,
@@ -359,6 +369,88 @@ function GoogleConnectCard({
         <img src={GOOGLE_LOGO_SRC} alt="" width={18} height={18} />
         Connect with Google
       </button>
+    </div>
+  );
+}
+
+function ConnectorsModal({
+  googleConnected,
+  busy,
+  error,
+  onConnect,
+  onDisconnect,
+  onClose,
+}: {
+  googleConnected: boolean;
+  busy: boolean;
+  error: string | null;
+  onConnect: () => void;
+  onDisconnect: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Connectors"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <h2>Connectors</h2>
+          <button
+            type="button"
+            className="modal-close"
+            aria-label="Close"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+        <p className="modal-subtitle">
+          Let the assistant work with your apps. You can disconnect at any time.
+        </p>
+
+        <div className="connector-row">
+          <img
+            className="connector-row-icon"
+            src={SHEETS_ICON_SRC}
+            alt=""
+            width={32}
+            height={32}
+          />
+          <div className="connector-row-copy">
+            <div className="connector-row-title">Google Sheets</div>
+            <div
+              className={`connector-status ${googleConnected ? "connected" : ""}`}
+            >
+              <span className="connector-status-dot" />
+              {googleConnected ? "Connected" : "Not connected"}
+            </div>
+          </div>
+          {googleConnected ? (
+            <button
+              type="button"
+              className="connector-action danger"
+              disabled={busy}
+              onClick={onDisconnect}
+            >
+              {busy ? "Unlinking…" : "Unlink"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="connector-action"
+              disabled={busy}
+              onClick={onConnect}
+            >
+              Connect
+            </button>
+          )}
+        </div>
+        {error && <p className="connector-error">{error}</p>}
+      </div>
     </div>
   );
 }
@@ -612,6 +704,9 @@ function ChatPage() {
     useState<SheetLink | null>(null);
   const [pendingTabs, setPendingTabs] = useState<SheetTab[]>([]);
   const [googleConnected, setGoogleConnected] = useState(false);
+  const [connectorsOpen, setConnectorsOpen] = useState(false);
+  const [connectorBusy, setConnectorBusy] = useState(false);
+  const [connectorError, setConnectorError] = useState<string | null>(null);
   const sendMessageRef = useRef<
     (text: string, options?: SendMessageOptions) => Promise<void>
   >(async () => undefined);
@@ -1253,8 +1348,41 @@ function ChatPage() {
     return null;
   }
 
+  async function handleUnlinkGoogle() {
+    setConnectorBusy(true);
+    setConnectorError(null);
+    const ok = await disconnectGoogle();
+    if (ok) {
+      persistGoogleConnected(false);
+      setGoogleConnected(false);
+    } else {
+      setConnectorError("Could not unlink Google. Try again.");
+    }
+    setConnectorBusy(false);
+  }
+
+  function openConnectors() {
+    setConnectorError(null);
+    setConnectorsOpen(true);
+    setSidebarOpen(false);
+    void fetchGoogleStatus().then((status) => {
+      persistGoogleConnected(status.connected);
+      setGoogleConnected(status.connected);
+    });
+  }
+
   return (
     <div className="chat-layout">
+      {connectorsOpen && (
+        <ConnectorsModal
+          googleConnected={googleConnected}
+          busy={connectorBusy}
+          error={connectorError}
+          onConnect={() => beginGoogleConnect()}
+          onDisconnect={() => void handleUnlinkGoogle()}
+          onClose={() => setConnectorsOpen(false)}
+        />
+      )}
       {sidebarOpen && (
         <button
           type="button"
@@ -1304,6 +1432,20 @@ function ChatPage() {
             </button>
           ))}
         </nav>
+
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className="connectors-btn"
+            onClick={openConnectors}
+          >
+            <span className="connectors-btn-label">Connectors</span>
+            <span
+              className={`connector-status-dot ${googleConnected ? "connected" : ""}`}
+              title={googleConnected ? "Google connected" : "Google not connected"}
+            />
+          </button>
+        </div>
       </aside>
 
       <div className="chat-main">

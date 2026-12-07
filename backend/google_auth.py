@@ -8,6 +8,7 @@ import os
 from datetime import datetime, timezone
 from urllib.parse import quote
 
+import httpx
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
@@ -92,6 +93,20 @@ def exchange_code(code: str, code_verifier: str | None = None) -> Credentials:
     )
     flow.fetch_token(code=code)
     return flow.credentials
+
+
+def revoke_token(token: str | None) -> None:
+    """Best-effort revoke at Google; local disconnect must not depend on it."""
+    if not token:
+        return
+    try:
+        httpx.post(
+            "https://oauth2.googleapis.com/revoke",
+            data={"token": token},
+            timeout=5,
+        )
+    except Exception:
+        pass
 
 
 def credentials_from_connection(row: GoogleConnection) -> Credentials:

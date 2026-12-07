@@ -27,8 +27,10 @@ from google_auth import (
     creds_expiry,
     exchange_code,
     google_configured,
+    revoke_token,
 )
 from google_store import (
+    delete_connection,
     get_connection,
     pop_oauth_state,
     save_oauth_state,
@@ -375,6 +377,19 @@ def google_status(request: Request):
     return {
         "connected": row is not None,
     }
+
+
+@app.delete("/auth/google")
+def google_disconnect(request: Request):
+    _, device_id, _ = _resolve_client(request)
+    pool = _require_quota_pool()
+    with pool.connection() as conn:
+        row = get_connection(conn, device_id)
+        if row is not None:
+            delete_connection(conn, device_id)
+    if row is not None:
+        revoke_token(row.refresh_token)
+    return {"connected": False}
 
 
 @app.get("/auth/google/tabs")

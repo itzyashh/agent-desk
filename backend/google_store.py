@@ -201,6 +201,15 @@ def update_spreadsheet_id(
     return get_connection(conn, device_id)
 
 
+def delete_connection(conn: psycopg.Connection, device_id: str) -> bool:
+    cur = conn.execute(
+        "DELETE FROM google_connections WHERE device_id = %s",
+        (device_id,),
+    )
+    conn.commit()
+    return cur.rowcount > 0
+
+
 def expiry_to_utc(value: datetime | None) -> datetime | None:
     if value is None:
         return None
