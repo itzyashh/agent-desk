@@ -10,8 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from psycopg_pool import ConnectionPool
 from agent import (
+    begin_summary_usage,
     build_location_tool_messages,
     clear_request_location,
+    consume_summary_usage,
     create_llm_agent,
     create_title_model,
     location_required_in_messages,
@@ -246,6 +248,7 @@ def _record_turn_usage(
     messages: list,
     user_message: str,
     title_tokens: int = 0,
+    summary_tokens: int = 0,
 ) -> dict:
     if quota_pool is None:
         raise HTTPException(status_code=503, detail="Quota store unavailable")
@@ -266,7 +269,7 @@ def _record_turn_usage(
             key=key,
             ip=ip,
             device_id=device_id,
-            tokens=turn_tokens + max(0, title_tokens),
+            tokens=turn_tokens + max(0, title_tokens) + max(0, summary_tokens),
         )
     return _quota_response_fields(snapshot)
 
@@ -445,6 +448,8 @@ def chat(request: Request, body: ChatRequest):
             "Do not ask the user for coordinates."
         )
 
+    begin_summary_usage()
+    summary_tokens = 0
     try:
         _repair_pending_location_calls(config, body.latitude, body.longitude)
         response = agent.invoke(
@@ -454,6 +459,7 @@ def chat(request: Request, body: ChatRequest):
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     finally:
+        summary_tokens = consume_summary_usage()
         clear_request_location()
         clear_sheet_context()
 
@@ -472,6 +478,7 @@ def chat(request: Request, body: ChatRequest):
             device_id=device_id,
             messages=messages,
             user_message=body.message,
+            summary_tokens=summary_tokens,
         )
         return ChatResponse(
             reply="",
@@ -515,6 +522,7 @@ def chat(request: Request, body: ChatRequest):
         messages=messages,
         user_message=body.message,
         title_tokens=title_tokens,
+        summary_tokens=summary_tokens,
     )
 
     return ChatResponse(

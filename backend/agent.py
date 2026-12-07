@@ -3,6 +3,13 @@ import os
 from contextvars import ContextVar
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import (
+    ClearToolUsesEdit,
+    ContextEditingMiddleware,
+    SummarizationMiddleware,
+    ToolErrorMiddleware,
+)
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_openai import ChatOpenAI
 from dotenv import load_dotenv
 from langchain_core.messages import AIMessage, ToolMessage
@@ -33,6 +40,65 @@ NEEDS_LOCATION_PAYLOAD = {
         "Stop tool use for this turn; the client will send coordinates next."
     ),
 }
+
+
+# Context management -------------------------------------------------------
+# 1) Clear stale tool outputs (read_sheet dumps, weather JSON) once the prompt
+#    grows past CLEAR_TOOLS_TRIGGER_TOKENS, keeping the latest few.
+# 2) Summarize older turns once the thread passes either threshold, keeping
+#    the most recent SUMMARY_KEEP_MESSAGES verbatim.
+CLEAR_TOOLS_TRIGGER_TOKENS = int(os.getenv("CLEAR_TOOLS_TRIGGER_TOKENS", "3000"))
+CLEAR_TOOLS_KEEP = int(os.getenv("CLEAR_TOOLS_KEEP", "2"))
+SUMMARY_TRIGGER_TOKENS = int(os.getenv("SUMMARY_TRIGGER_TOKENS", "6000"))
+SUMMARY_TRIGGER_MESSAGES = int(os.getenv("SUMMARY_TRIGGER_MESSAGES", "30"))
+SUMMARY_KEEP_MESSAGES = int(os.getenv("SUMMARY_KEEP_MESSAGES", "12"))
+
+SUMMARY_PROMPT_EXTRA = (
+    "\n\nAlways preserve in the summary: any Google spreadsheet ID, tab/gid, "
+    "column headers, and what rows were added, changed or deleted. "
+    "Exact row contents can be re-read from the sheet, so do not copy them."
+)
+
+# Tokens spent by the summarizer for the current request (mutable holder so it
+# survives LangGraph copying the context into worker threads).
+_summary_tokens: ContextVar[list[int] | None] = ContextVar(
+    "summary_tokens", default=None
+)
+
+
+def begin_summary_usage() -> None:
+    _summary_tokens.set([0])
+
+
+def consume_summary_usage() -> int:
+    holder = _summary_tokens.get()
+    _summary_tokens.set(None)
+    return holder[0] if holder else 0
+
+
+class _SummaryUsageCallback(BaseCallbackHandler):
+    """Adds the summarizer model's token usage to the current request."""
+
+    def on_llm_end(self, response, **kwargs):
+        holder = _summary_tokens.get()
+        if holder is None:
+            return
+        for generations in response.generations:
+            for generation in generations:
+                usage = getattr(
+                    getattr(generation, "message", None), "usage_metadata", None
+                )
+                if usage:
+                    holder[0] += int(usage.get("total_tokens") or 0)
+
+
+def _tool_error_message(exc: Exception) -> str:
+    return json.dumps(
+        {
+            "error": "tool_failed",
+            "message": f"{type(exc).__name__}: {exc}",
+        }
+    )
 
 
 class ConversationTitle(BaseModel):
@@ -271,6 +337,15 @@ def delete_row(row_number: int):
     return delete_row_impl(row_number)
 
 
+def _summary_prompt() -> str:
+    from langchain.agents.middleware.summarization import DEFAULT_SUMMARY_PROMPT
+
+    marker = "</instructions>"
+    return DEFAULT_SUMMARY_PROMPT.replace(
+        marker, SUMMARY_PROMPT_EXTRA + "\n" + marker, 1
+    )
+
+
 def create_llm_agent(checkpointer):
     model = ChatOpenAI(model="gpt-4o-mini")
     return create_agent(
@@ -284,6 +359,32 @@ def create_llm_agent(checkpointer):
             delete_row,
         ],
         debug=False,
+        middleware=[
+            # Turn tool exceptions into tool results so a failing tool can
+            # never leave an AI tool_call without a response in the thread.
+            ToolErrorMiddleware(on_error=_tool_error_message),
+            ContextEditingMiddleware(
+                edits=[
+                    ClearToolUsesEdit(
+                        trigger=CLEAR_TOOLS_TRIGGER_TOKENS,
+                        keep=CLEAR_TOOLS_KEEP,
+                        placeholder="[old tool output cleared; call the tool again if needed]",
+                    )
+                ]
+            ),
+            SummarizationMiddleware(
+                model=ChatOpenAI(
+                    model="gpt-4o-mini",
+                    callbacks=[_SummaryUsageCallback()],
+                ),
+                trigger=[
+                    ("tokens", SUMMARY_TRIGGER_TOKENS),
+                    ("messages", SUMMARY_TRIGGER_MESSAGES),
+                ],
+                keep=("messages", SUMMARY_KEEP_MESSAGES),
+                summary_prompt=_summary_prompt(),
+            ),
+        ],
         system_prompt=(
             "Give concise responses. "
             "When the user message includes latitude and longitude, use them "
