@@ -155,39 +155,38 @@ def pending_tool_call_ids(messages) -> list[tuple[str, str | None]]:
 
 def build_location_tool_messages(
     pending: list[tuple[str, str | None]],
-    latitude: float,
-    longitude: float,
+    latitude: float | None,
+    longitude: float | None,
 ) -> list[ToolMessage]:
-    content = json.dumps(
-        {
-            "latitude": str(latitude),
-            "longitude": str(longitude),
-        }
-    )
+    """Answer dangling tool calls so the thread is valid for the LLM again.
+
+    get_location calls get the browser coordinates when we have them; every
+    other call (or get_location without coords) gets an "interrupted" result.
+    """
+    has_coords = latitude is not None and longitude is not None
     messages: list[ToolMessage] = []
     for tool_call_id, tool_name in pending:
-        if tool_name and tool_name != "get_location":
-            messages.append(
-                ToolMessage(
-                    content=json.dumps(
-                        {
-                            "error": (
-                                "Tool skipped until browser location was provided"
-                            )
-                        }
-                    ),
-                    tool_call_id=tool_call_id,
-                    name=tool_name,
-                )
+        if has_coords and (not tool_name or tool_name == "get_location"):
+            content = json.dumps(
+                {"latitude": str(latitude), "longitude": str(longitude)}
             )
         else:
-            messages.append(
-                ToolMessage(
-                    content=content,
-                    tool_call_id=tool_call_id,
-                    name=tool_name or "get_location",
-                )
+            content = json.dumps(
+                {
+                    "error": "interrupted",
+                    "message": (
+                        "This tool call did not complete. "
+                        "Retry it if it is still needed."
+                    ),
+                }
             )
+        messages.append(
+            ToolMessage(
+                content=content,
+                tool_call_id=tool_call_id,
+                name=tool_name or "get_location",
+            )
+        )
     return messages
 
 

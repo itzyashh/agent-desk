@@ -172,10 +172,11 @@ def _repair_pending_location_calls(
     latitude: float | None,
     longitude: float | None,
 ) -> None:
-    """Resolve dangling tool_calls left from a previous needs_location turn."""
-    if latitude is None or longitude is None:
-        return
+    """Resolve dangling tool_calls left by an interrupted or needs_location turn.
 
+    Without this, OpenAI rejects every later request on the thread with
+    "tool_calls must be followed by tool messages".
+    """
     state = agent.get_state(config)
     values = getattr(state, "values", None) or {}
     messages = values.get("messages") or []
